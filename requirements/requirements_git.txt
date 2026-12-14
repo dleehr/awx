@@ -18,7 +18,11 @@
 # so they are not installed twice (once from git, once from PyPI).
 #
 certifi @ git+https://github.com/ansible/system-certifi.git@devel
-ansible-runner @ git+https://github.com/ansible/ansible-runner.git@devel
+# stream-encryption PoC (fork) until it merges upstream. Pinned by commit:
+# a branch ref would silently reuse a stale cached install layer whenever the
+# branch is force-pushed, leaving the controller venv older than the awx code
+# (symptom: "TypeError: Object of type bytes is not JSON serializable").
+ansible-runner @ git+https://github.com/dleehr/ansible-runner.git@456d95133a0a2bdd85b06c408e48ef39e6ca8867
 awx-plugins-core[credentials-github-app] @ git+https://github.com/ansible/awx-plugins.git@devel
 django-ansible-base[feature-flags,jwt-consumer,rbac,resource-registry,rest-filters] @ git+https://github.com/ansible/django-ansible-base@devel
 awx-plugins-interfaces @ git+https://github.com/ansible/awx_plugins.interfaces.git

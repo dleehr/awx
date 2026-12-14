@@ -922,6 +922,22 @@ AWX_RUNNER_SUPPRESS_OUTPUT_FILE = True
 # ansible-runner will send
 AWX_RUNNER_KEEPALIVE_SECONDS = 0
 
+# Stream encryption PoC: encrypt the ansible-runner worker result stream (the worker's
+# stdout) between the worker and the process stage, keeping credential-bearing
+# status lines, events and artifacts opaque to container log capture on the
+# execution plane. The transmit stage generates an ephemeral keypair, stages
+# the public key in the private data dir (it rides the zip to the worker) and
+# keeps the private key in dispatcherd process memory for the process stage --
+# it is never written to disk (the standalone ansible-runner CLI persists it
+# to the private data dir only after the zip has been streamed). Requires an
+# ansible-runner with stream encryption support on the controller; execution
+# environments with older ansible-runner stay plaintext (negotiated per job
+# via the staged key file, with a logged 'unavailable' marker from the
+# worker). Known PoC limitation: a job adopted after a controller restart has
+# no access to the ephemeral private key and fails loudly; key persistence
+# (e.g. an encrypted DB field) is the follow-up.
+AWX_RUNNER_STREAM_ENCRYPTION = False
+
 # Delete completed work units in receptor
 RECEPTOR_RELEASE_WORK = True
 RECEPTOR_KEEP_WORK_ON_ERROR = False

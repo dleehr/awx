@@ -693,6 +693,24 @@ class AWXReceptorJob:
         if not settings.IS_K8S and self.work_type == 'local' and 'only_transmit_kwargs' not in self.runner_params:
             self.runner_params['only_transmit_kwargs'] = True
 
+    def _stage_stream_encryption_key(self):
+        """Stream encryption PoC: generate the per-job ephemeral controller
+        keypair in dispatcherd memory and hand the private half to the runner
+        stages via runner params. The private key never touches disk: the
+        transmit and process stages both run in this process, and only the
+        public half is staged into the private data dir for the worker (the
+        transmit stage pops the key before serializing kwargs, so it can never
+        reach the worker). Workers whose EE lacks the stream-encryption runner
+        simply find no staged key and run plaintext; the processor negotiates
+        automatically. Adoption (a fresh process, no transmit phase) gets no
+        key and fails loudly on a sealed stream -- key persistence is the
+        documented follow-up."""
+        if not getattr(settings, 'AWX_RUNNER_STREAM_ENCRYPTION', False):
+            return
+        from ansible_runner.stream_crypto import generate_ephemeral_keypair
+
+        self.runner_params['stream_encryption_private_key'] = generate_ephemeral_keypair()[0]
+
     def run(self):
         # We establish a connection to the Receptor socket
         self.config_data = read_receptor_config()
@@ -753,6 +771,11 @@ class AWXReceptorJob:
         input state. This means _process_phase() always receives a clean private_data_dir
         whether called from _run_internal() or from reattach_to_work_unit().
         """
+        # Stream encryption PoC: the controller keypair is generated here, in
+        # dispatcherd memory, so both the transmit and (later) process stages
+        # in this process can use it and it is never written to disk.
+        self._stage_stream_encryption_key()
+
         # Create a socketpair. Where the left side will be used for writing our payload
         # (private data dir, kwargs). The right side will be passed to Receptor for
         # reading.
