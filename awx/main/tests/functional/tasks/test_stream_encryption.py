@@ -1,18 +1,8 @@
 """The encrypted worker result stream through AWX's real process phase.
 
-Drives the real AWXReceptorJob / RunnerCallback machinery over a results stream sealed the
-way the ansible-runner worker seals it (handshake line + armored AEAD chunks). Only receptor
-(FakeReceptorWork) and the callback-receiver queue (RecordingDispatcher) are replaced,
-matching the adoption test harness.
-
-Covers:
-- a sealed stream decrypts transparently: events dispatch, and the 'starting' env dump
-  (the credential leak class this PoC exists to close) reaches AWX's callback and is
-  persisted and masked the AWX way
-- the sealed stream is opaque: none of the plaintext content is readable on the wire
-- plaintext streams (older EEs) and worker 'unavailable' markers process normally with the
-  setting enabled
-- adoption without the staged private key fails loudly instead of silently dropping data
+Only receptor and the callback queue are replaced. Covers transparent
+decryption (including the credential-bearing 'starting' env dump), wire
+opacity, plaintext/marker fallbacks, and loud adoption failure without the key.
 """
 
 import io
@@ -53,8 +43,7 @@ def encryption_env(settings, tmp_path):
     settings.AWX_RUNNER_STREAM_ENCRYPTION = True
     RecordingDispatcher.reset()
     # connections.close_all() would end the test's transaction; events go to the
-    # recorder instead of Redis. callback.connections is patched too because,
-    # unlike the adoption tests, these streams carry a 'starting' status.
+    # recorder instead of Redis (callback.connections too: these carry 'starting').
     with (
         mock.patch('awx.main.tasks.receptor.connections'),
         mock.patch('awx.main.tasks.callback.connections'),
@@ -100,9 +89,7 @@ def test_encrypted_worker_stream_processes_through_awx(running_job, tmp_path):
     running_job.job_env = {'SOME_PASSWORD': '$encrypted$'}
     running_job.save()
 
-    # 1. The controller keypair is generated in dispatcherd memory (what
-    #    AWXReceptorJob._stage_stream_encryption_key does at transmit time)
-    #    and passed to the transmit stage via kwargs
+    # 1. Keypair generated in dispatcherd memory, passed via kwargs
     pdd = tmp_path / 'pdd'
     pdd.mkdir()
     payload = io.BytesIO()
@@ -117,9 +104,7 @@ def test_encrypted_worker_stream_processes_through_awx(running_job, tmp_path):
     assert controller_pub_staged == controller_pub, 'transmit staged the controller public key'
     assert not os.path.exists(pdd / '.stream_privkey'), 'the private key never touches disk'
 
-    # 2. A worker results stream sealed to that key, including the 'starting'
-    #    status with the env dump -- the credential-bearing line that is the
-    #    reason this PoC exists
+    # 2. A sealed worker stream including the credential-bearing 'starting' line
     hello, cipher = build_worker_cipher(controller_pub)
     starting = {
         'status': 'starting',
@@ -137,12 +122,8 @@ def test_encrypted_worker_stream_processes_through_awx(running_job, tmp_path):
     assert b'MY_ENV_VAR' not in raw
     assert b'"counter": 1' not in raw
 
-    # 3. Process it through AWX's real process phase with the staged-key pdd.
-    #    The 'starting' status handler normally persists job_args/job_cwd/job_env
-    #    from the processor thread; against the test's wrapped sqlite
-    #    transaction that write cannot succeed (production uses postgres), so
-    #    record it instead -- which also asserts exactly what the decrypted
-    #    stream delivered to the callback.
+    # 3. Process through the real phase; the 'starting' handler's model write
+    #    cannot run against wrapped sqlite, so record it instead.
     updates = {}
 
     def recording_update_model(pk, **kwargs):
@@ -162,8 +143,7 @@ def test_encrypted_worker_stream_processes_through_awx(running_job, tmp_path):
     assert res.status == 'successful'
     assert RecordingDispatcher.counters() == list(range(1, 11))
 
-    # 4. The decrypted 'starting' status reached the callback, persisted and
-    #    masked the AWX way
+    # 4. The decrypted 'starting' status reached the callback, masked the AWX way
     assert 'ansible-playbook' in json.loads(updates['job_args'])
     assert updates['job_cwd'] == '/tmp'
     job_env = updates['job_env']
@@ -202,9 +182,8 @@ def test_unavailable_marker_stream_still_processes(running_job):
 
 @pytest.mark.django_db
 def test_adoption_without_staged_key_fails_loudly(running_job):
-    # A controller restart gives adoption a fresh private data dir; the key the
-    # original transmit staged is gone. The sealed stream is unreadable, and the
-    # job must fail with an explanation -- never silently drop events.
+    # Adoption after a restart has a fresh pdd and no key; the job must fail
+    # with an explanation, never silently drop events.
     _, throwaway_pub = generate_ephemeral_keypair()
     hello, cipher = build_worker_cipher(throwaway_pub)
     raw = seal(FakeWorkUnit(make_events(10)).stream(), cipher, hello)

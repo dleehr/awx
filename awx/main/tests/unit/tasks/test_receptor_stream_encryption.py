@@ -1,12 +1,7 @@
-"""AWX wiring for the runner stream-encryption PoC.
+"""Unit tests for the AWX stream-encryption wiring.
 
-AWXReceptorJob._stage_stream_encryption_key generates the per-job ephemeral
-controller keypair in dispatcherd memory when the AWX_RUNNER_STREAM_ENCRYPTION
-setting is on, and hands the private half to the runner transmit/process
-stages via runner params -- it is never written to disk. ansible-runner pops
-the key before serializing kwargs, so it must never leak into the transmitted
-payload, and the Worker (which may run an older runner inside an execution
-environment) must never see it.
+The key is generated only when the setting is on, is additive to runner
+params, and is never injected by __init__ (adoption has no transmit phase).
 """
 
 from awx.main.tasks.receptor import AWXReceptorJob
@@ -53,9 +48,8 @@ class TestStreamEncryptionParam:
         assert 'stream_encryption_private_key' not in job.runner_params
 
     def test_key_never_added_by_construction_alone(self, settings):
-        # __init__ must not inject the key: adoption constructs an
-        # AWXReceptorJob without a transmit phase and must fail loudly on a
-        # sealed stream rather than decrypt with a wrong in-memory key
+        # __init__ must not inject the key: adoption has no transmit phase
+        # and must fail loudly on a sealed stream.
         settings.AWX_RUNNER_STREAM_ENCRYPTION = True
         job = make_job()
         assert 'stream_encryption_private_key' not in job.runner_params

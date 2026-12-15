@@ -18,10 +18,7 @@
 # so they are not installed twice (once from git, once from PyPI).
 #
 certifi @ git+https://github.com/ansible/system-certifi.git@devel
-# stream-encryption PoC branch (fork) until it merges upstream.
-# NOTE: a branch ref does not change when the branch is force-pushed, so a
-# build layer cache can keep a stale install -- clear your build cache after
-# any force-push of this branch before rebuilding.
+# stream-encryption PoC branch (fork)
 ansible-runner @ git+https://github.com/dleehr/ansible-runner.git@poc-stdout-encryption
 awx-plugins-core[credentials-github-app] @ git+https://github.com/ansible/awx-plugins.git@devel
 django-ansible-base[feature-flags,jwt-consumer,rbac,resource-registry,rest-filters] @ git+https://github.com/ansible/django-ansible-base@devel
